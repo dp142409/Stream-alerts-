@@ -1,12 +1,17 @@
 # Stream Alerts
 
 Posts once to a Discord channel when one of the chosen live streams on a YouTube channel starts.
-Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping).
+Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping) and show no video preview, only the title and link.
 
-Example post:
+Example post (everything that went live in one check comes as one post, in a fixed order:
+NQ, ES, NQ + ES, NQ Footprint, Gold, Gold Footprint):
 
-> 🔴 **Gold footprint stream is live now**
-> Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers
+> 🔴 **NQ** · LIVE
+> NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap | Live Trading
+> https://www.youtube.com/watch?v=6u0XNxjPSKY
+>
+> 🔴 **Gold Footprint** · LIVE
+> Gold Footprint Live Trading XAUUSD Futures (GC) M1/5 For Scalpers
 > https://www.youtube.com/watch?v=HFV2kk5EACo
 
 ## Setup
@@ -21,11 +26,13 @@ Example post:
 
 - **Channel:** `@forextrading-2023` by default. To change it, add a repository variable `YT_CHANNEL`.
 - **Which streams:** sorted by title in `KINDS` in `stream_alerts.py`, first match wins:
-  Gold footprint, Footprint (NQ), NQ + ES (Bookmap), Gold (Bookmap), NQ (Bookmap), ES (heatmap).
+  Gold Footprint, NQ Footprint, NQ + ES (Bookmap), Gold (Bookmap), NQ (Bookmap), ES (heatmap).
+  Titles are shown without hashtags.
   The gamma feeds, the gold order-flow stream and the all-in-one gamma stream are skipped.
 - **When:** weekdays every 5 minutes, 6:00 AM to 5:55 PM New York time
   (`.github/workflows/stream-alerts.yml`).
-- **Each stream posts once:** the IDs already posted are kept for 14 days in the Actions cache.
+- **Each stream posts once:** by its video ID, kept for 14 days in the Actions cache. When a stream ends
+  and the channel starts a new LIVE video, that new video posts.
 - **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
   `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).
 - **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.
