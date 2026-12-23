@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -98,9 +99,11 @@ def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
     monkeypatch.setattr(yt_live, "SILENT", True)
     s = session()
     assert yt_live.run(session=s) == 2  # gold and footprint; the gamma feed isn't an alerted kind
-    texts = [p["content"] for p in s.posts]
-    assert texts[0].startswith("🔴 **Gold stream is live now**") and "watch?v=gold" in texts[0]
-    assert texts[1].startswith("🔴 **Footprint (NQ) stream is live now**")
+    # one post, grouped in the fixed order: NQ Footprint comes before Gold
+    assert len(s.posts) == 1
+    text = s.posts[0]["content"]
+    assert text.index("**NQ Footprint**") < text.index("**Gold**") and "watch?v=gold" in text
+    assert text.startswith("🔴 **NQ Footprint** · LIVE\nNQ Footprint Live Trading")
     assert all(p["flags"] == 4 | 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
     assert all(p["username"] == "Bookmap Stream Alert" for p in s.posts)
     # streams the Live tab already marked were never opened one by one
@@ -116,7 +119,7 @@ def test_no_webhook_prints_and_saves_nothing(tmp_path, monkeypatch, capsys):
     s = session()
     yt_live.run(session=s)
     assert not s.posts and json.loads((tmp_path / "posted.json").read_text()) == {}
-    assert "Gold stream is live now" in capsys.readouterr().out
+    assert "🔴 **Gold** · LIVE" in capsys.readouterr().out
 
 
 def test_channel_url():
@@ -132,7 +135,7 @@ def test_unclear_stream_is_checked_on_its_page(tmp_path, monkeypatch):
     s = FakeSession(streams_page([renderer("nqes", TITLES["nqes"][0], None), renderer("gfp", TITLES["gfp"][0], None)]),
                     {"nqes": (TITLES["nqes"][0], True), "gfp": (TITLES["gfp"][0], False)})
     assert yt_live.run(session=s) == 1
-    assert s.posts[0]["content"].startswith("🔴 **NQ + ES stream is live now**")
+    assert s.posts[0]["content"].startswith("🔴 **NQ + ES** · LIVE")
 
 
 def test_watching_count_means_live():
@@ -155,3 +158,19 @@ def test_new_live_video_for_same_stream_posts_again(tmp_path, monkeypatch):
                                           renderer("gold1", TITLES["gold"][0], "past")]), {})
     assert yt_live.run(session=restarted) == 1
     assert "watch?v=gold2" in restarted.posts[0]["content"]
+
+
+def test_post_layout_is_fixed_and_clean():
+    items = [(v, TITLES[k][0], yt_live.kind_of(TITLES[k][0])) for k, v in
+             (("gfp", "g2"), ("gold", "g1"), ("es", "e1"), ("nq", "n1"), ("fp", "f1"), ("nqes", "b1"))]
+    text = yt_live.messages(items)[0]
+    labels = re.findall(r"\*\*(.+?)\*\* · LIVE", text)
+    assert labels == ["NQ", "ES", "NQ + ES", "NQ Footprint", "Gold", "Gold Footprint"]
+    assert "#" not in text  # hashtags dropped from titles
+    assert "BOOKMAP LIVE | GOLD FUTURES | GC - XAUUSD | Liquidity | Heatmap\n" in text
+
+
+def test_long_batches_split_under_discord_limit():
+    items = [(f"v{i}", "NQ Bookmap Live " + "x" * 400, ("nq", "NQ")) for i in range(8)]
+    parts = yt_live.messages(items)
+    assert len(parts) > 1 and all(len(p) <= 2000 for p in parts)

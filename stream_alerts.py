@@ -63,8 +63,8 @@ def _map(t):  # the Bookmap / heatmap streams
 
 
 KINDS = [
-    ("gold_footprint", "Gold footprint", lambda t: "footprint" in t and _gold(t)),
-    ("footprint", "Footprint (NQ)", lambda t: "footprint" in t),
+    ("gold_footprint", "Gold Footprint", lambda t: "footprint" in t and _gold(t)),
+    ("footprint", "NQ Footprint", lambda t: "footprint" in t),
     ("nq_es", "NQ + ES", lambda t: _map(t) and _has(t, "nq") and _has(t, "es")),
     ("gold", "Gold", lambda t: _map(t) and _gold(t)),
     ("nq", "NQ", lambda t: _map(t) and _has(t, "nq")),
@@ -203,8 +203,35 @@ def save_state(state, now):
         json.dump(state, f, indent=1)
 
 
-def message(vid, title, label):
-    return f"🔴 **{label} stream is live now**\n{title}\nhttps://www.youtube.com/watch?v={vid}"
+# Posts list categories in this order, every time.
+ORDER = ["nq", "es", "nq_es", "footprint", "gold", "gold_footprint"]
+DISCORD_LIMIT = 2000
+
+
+def clean_title(title):
+    """The stream title without hashtags or doubled spaces."""
+    t = re.sub(r"\s*#\w+", "", title)
+    return " ".join(t.split()).strip(" |-")
+
+
+def block(vid, title, label):
+    return f"🔴 **{label}** · LIVE\n{clean_title(title)}\nhttps://www.youtube.com/watch?v={vid}"
+
+
+def messages(items):
+    """One post for everything that went live in this check, grouped by category in ORDER.
+    items: [(vid, title, (key, label))]. Split only if Discord's 2,000-character cap needs it."""
+    rank = {k: i for i, k in enumerate(ORDER)}
+    blocks = [block(vid, title, label)
+              for vid, title, (key, label) in sorted(items, key=lambda x: (rank.get(x[2][0], 99), x[0]))]
+    out, cur = [], ""
+    for b in blocks:
+        if cur and len(cur) + 2 + len(b) > DISCORD_LIMIT:
+            out.append(cur)
+            cur = b
+        else:
+            cur = f"{cur}\n\n{b}" if cur else b
+    return out + ([cur] if cur else [])
 
 
 def post(text, session=requests):
@@ -220,19 +247,25 @@ def run(dry_run=False, session=requests, now=None):
     state = load_state()
     live = find_live(session)
     print(f"Live now in the alerted kinds: {len(live)}")
-    new = 0
+    fresh = []
     for vid, title, (key, label) in live:
         print(f"  {label}: {title} ({vid}){'  already posted' if vid in state else ''}")
-        if vid in state:
-            continue
-        text = message(vid, title, label)
-        if dry_run or not WEBHOOK:
-            # nothing is saved, so the stream still posts once the webhook exists
-            print("---\n" + text + "\n---" + ("" if dry_run else "\nNo DISCORD_WEBHOOK_YT_LIVE set; printed only."))
-            continue
-        post(text, session)
-        state[vid] = now.isoformat()
-        new += 1
+        if vid not in state:
+            fresh.append((vid, title, (key, label)))
+    texts = messages(fresh)
+    if dry_run or not WEBHOOK:
+        # nothing is saved, so the streams still post once the webhook exists
+        for text in texts:
+            print("---\n" + text + "\n---")
+        if not dry_run and texts:
+            print("No DISCORD_WEBHOOK_YT_LIVE set; printed only.")
+        new = 0
+    else:
+        for text in texts:
+            post(text, session)
+        for vid, _, _ in fresh:
+            state[vid] = now.isoformat()
+        new = len(fresh)
     if not dry_run:
         save_state(state, now)
     print(f"New alerts: {new}")
