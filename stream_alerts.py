@@ -27,6 +27,8 @@ import requests
 CHANNEL = os.environ.get("YT_CHANNEL", "@forextrading-2023").strip()
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_YT_LIVE", "")
 SILENT = os.environ.get("DISCORD_SILENT", "1") != "0"
+# The name the posts show in Discord; the picture comes from the webhook itself.
+BOT_NAME = os.environ.get("BOT_NAME", "Bookmap Stream Alert")
 STATE_DIR = os.environ.get("YT_STATE_DIR", ".yt-state")
 STATE_FILE = os.path.join(STATE_DIR, "posted.json")
 KEEP_DAYS = 14
@@ -206,7 +208,7 @@ def message(vid, title, label):
 
 
 def post(text, session=requests):
-    payload = {"content": text, "allowed_mentions": {"parse": []}}
+    payload = {"content": text, "username": BOT_NAME, "allowed_mentions": {"parse": []}}
     if SILENT:
         payload["flags"] = 4096  # Discord's silent message: no push or sound
     r = session.post(WEBHOOK, json=payload, timeout=20)

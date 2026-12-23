@@ -26,4 +26,6 @@ Example post:
 - **When:** weekdays every 5 minutes, 6:00 AM to 5:55 PM New York time
   (`.github/workflows/stream-alerts.yml`).
 - **Each stream posts once:** the IDs already posted are kept for 14 days in the Actions cache.
+- **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
+  `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).
 - **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.

@@ -102,6 +102,7 @@ def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
     assert texts[0].startswith("🔴 **Gold stream is live now**") and "watch?v=gold" in texts[0]
     assert texts[1].startswith("🔴 **Footprint (NQ) stream is live now**")
     assert all(p["flags"] == 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
+    assert all(p["username"] == "Bookmap Stream Alert" for p in s.posts)
     # streams the Live tab already marked were never opened one by one
     assert not any("watch?v=" in u for u in s.gets)
     s2 = session()
