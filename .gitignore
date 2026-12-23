@@ -1,0 +1,4 @@
+.yt-state/
+__pycache__/
+*.pyc
+.env

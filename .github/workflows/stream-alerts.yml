@@ -1,0 +1,58 @@
+name: Stream Alerts
+
+on:
+  schedule:
+    # Weekdays, every 5 minutes from 6:00 AM to 5:55 PM New York time.
+    # Public repos get free Actions minutes, so this costs nothing. GitHub can start runs a few
+    # minutes late when it's busy.
+    - cron: '*/5 6-17 * * 1-5'
+      timezone: 'America/New_York'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = post new live streams; dry-run = print only'
+        required: true
+        default: 'check'
+        type: choice
+        options:
+          - check
+          - dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stream-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests pytest
+      - name: Tests
+        run: python -m pytest -q tests
+      # remembers which streams already posted, so each one posts once
+      - name: Restore posted streams
+        uses: actions/cache@v4
+        with:
+          path: .yt-state
+          key: yt-state-${{ github.run_id }}
+          restore-keys: yt-state-
+      - name: Check the channel
+        env:
+          DISCORD_WEBHOOK_YT_LIVE: ${{ secrets.DISCORD_WEBHOOK_YT_LIVE }}
+          YT_CHANNEL: ${{ vars.YT_CHANNEL || '@forextrading-2023' }}
+          IN_MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$IN_MODE" = "dry-run" ]; then
+            python stream_alerts.py --dry-run
+          else
+            python stream_alerts.py
+          fi

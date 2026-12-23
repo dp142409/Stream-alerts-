@@ -1,0 +1,141 @@
+"""Offline tests for the YouTube live alert: fake YouTube pages and a fake Discord webhook."""
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import stream_alerts as yt_live  # noqa: E402
+
+TITLES = {
+    "fp": ("NQ Footprint Live Trading #OrderFlow Nasdaq Futures M1/5 For Scalpers", "footprint"),
+    "gfp": ("Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers", "gold_footprint"),
+    "nqes": ("NQ & ES BOOKMAP LIVE | Nasdaq Futures | S&P 500 Futures | NQ/ES Futures | Live Trading | Heatmap",
+             "nq_es"),
+    "nq": ("NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap | Live Trading", "nq"),
+    "es": ("ES Heatmap Live | ES Futures | S&P 500 Futures| Liquidity | Heatmap | Live Trading", "es"),
+    "gold": ("BOOKMAP LIVE | GOLD FUTURES | GC  - XAUUSD | Liquidity | Heatmap #livetrade #livegold", "gold"),
+    "gex": ("ES/SPX Live Trading Feed | New York Session | Gamma (GEX) + Order Flow + Magic Zones", None),
+    "gexnq": ("NQ/NDX Live Trading Feed | New York Session | Gamma (GEX) + Order Flow + Magic Zones", None),
+    "xau": ("XAUUSD LIVE TRADING: Order Flow | Liquidity, DOM, Volume Profile & Key Strike Zones", None),
+    "all": ("Real-Time Gamma Exposure Analysis — Trade ES/NQ/Gold All in One", None),
+}
+
+
+def test_titles_sort_into_kinds():
+    for title, want in TITLES.values():
+        got = yt_live.kind_of(title)
+        assert (got and got[0]) == want, title
+
+
+def renderer(vid, title, live):
+    v = {"videoId": vid, "title": {"runs": [{"text": title}]}}
+    if live == "live":
+        v["thumbnailOverlays"] = [{"thumbnailOverlayTimeStatusRenderer": {"style": "LIVE"}}]
+    elif live == "past":
+        v["lengthText"] = {"simpleText": "8:23:16"}
+    elif live == "upcoming":
+        v["upcomingEventData"] = {"startTime": "1798050000"}
+    return {"richItemRenderer": {"content": {"videoRenderer": v}}}
+
+
+def streams_page(items):
+    data = {"contents": {"tabs": [{"tabRenderer": {"content": {"richGridRenderer": {"contents": items}}}}]}}
+    return f"<html><script>var ytInitialData = {json.dumps(data)};</script></html>"
+
+
+def watch_page(title, live):
+    return (f'<script>{{"videoDetails":{{"videoId":"x","title":{json.dumps(title)}}},'
+            f'"isLiveNow":{"true" if live else "false"}}}</script>')
+
+
+class Resp:
+    def __init__(self, text="", status=200):
+        self.text, self.status_code = text, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+class FakeSession:
+    def __init__(self, page, watch):
+        self.page, self.watch, self.posts, self.gets = page, watch, [], []
+
+    def get(self, url, **kw):
+        self.gets.append(url)
+        if url.endswith("/streams"):
+            return Resp(self.page)
+        vid = url.split("v=")[1]
+        title, live = self.watch[vid]
+        return Resp(watch_page(title, live))
+
+    def post(self, url, json=None, timeout=None):
+        self.posts.append(json)
+        return Resp()
+
+
+def session():
+    items = [renderer("gold", TITLES["gold"][0], "live"), renderer("gex", TITLES["gex"][0], "live"),
+             renderer("fp", TITLES["fp"][0], "live"), renderer("nq", TITLES["nq"][0], "upcoming"),
+             renderer("es", TITLES["es"][0], "past")]
+    watch = {"gold": (TITLES["gold"][0], True), "gex": (TITLES["gex"][0], True),
+             "fp": (TITLES["fp"][0], True), "nq": (TITLES["nq"][0], False), "es": (TITLES["es"][0], False)}
+    return FakeSession(streams_page(items), watch)
+
+
+def test_streams_on_page_reads_live_flags():
+    s = session()
+    got = yt_live.streams_on_page(yt_live.initial_data(s.page))
+    assert [(v, live) for v, _, live in got] == [("gold", True), ("gex", True), ("fp", True),
+                                                  ("nq", False), ("es", False)]
+
+
+def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    monkeypatch.setattr(yt_live, "SILENT", True)
+    s = session()
+    assert yt_live.run(session=s) == 2  # gold and footprint; the gamma feed isn't an alerted kind
+    texts = [p["content"] for p in s.posts]
+    assert texts[0].startswith("🔴 **Gold stream is live now**") and "watch?v=gold" in texts[0]
+    assert texts[1].startswith("🔴 **Footprint (NQ) stream is live now**")
+    assert all(p["flags"] == 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
+    # streams the Live tab already marked were never opened one by one
+    assert not any("watch?v=" in u for u in s.gets)
+    s2 = session()
+    assert yt_live.run(session=s2) == 0 and not s2.posts
+
+
+def test_no_webhook_prints_and_saves_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "")
+    s = session()
+    yt_live.run(session=s)
+    assert not s.posts and json.loads((tmp_path / "posted.json").read_text()) == {}
+    assert "Gold stream is live now" in capsys.readouterr().out
+
+
+def test_channel_url():
+    assert yt_live.channel_url("https://youtube.com/@forextrading-2023?si=abc") == "https://youtube.com/@forextrading-2023"
+    assert yt_live.channel_url("@forextrading-2023") == "https://www.youtube.com/@forextrading-2023"
+    assert yt_live.channel_url("forextrading-2023") == "https://www.youtube.com/@forextrading-2023"
+
+
+def test_unclear_stream_is_checked_on_its_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    s = FakeSession(streams_page([renderer("nqes", TITLES["nqes"][0], None), renderer("gfp", TITLES["gfp"][0], None)]),
+                    {"nqes": (TITLES["nqes"][0], True), "gfp": (TITLES["gfp"][0], False)})
+    assert yt_live.run(session=s) == 1
+    assert s.posts[0]["content"].startswith("🔴 **NQ + ES stream is live now**")
+
+
+def test_watching_count_means_live():
+    v = {"videoId": "a", "title": {"runs": [{"text": TITLES["gold"][0]}]},
+         "viewCountText": {"runs": [{"text": "272"}, {"text": " watching"}]}}
+    data = {"x": [{"videoRenderer": v}]}
+    assert yt_live.streams_on_page(data) == [("a", TITLES["gold"][0], True)]
