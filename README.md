@@ -1,7 +1,7 @@
 # Stream Alerts
 
 Posts once to a Discord channel when one of the chosen live streams on a YouTube channel starts.
-Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping).
+Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping) and show no video preview, only the title and link.
 
 Example post:
 
@@ -25,7 +25,8 @@ Example post:
   The gamma feeds, the gold order-flow stream and the all-in-one gamma stream are skipped.
 - **When:** weekdays every 5 minutes, 6:00 AM to 5:55 PM New York time
   (`.github/workflows/stream-alerts.yml`).
-- **Each stream posts once:** the IDs already posted are kept for 14 days in the Actions cache.
+- **Each stream posts once:** by its video ID, kept for 14 days in the Actions cache. When a stream ends
+  and the channel starts a new LIVE video, that new video posts.
 - **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
   `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).
 - **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.

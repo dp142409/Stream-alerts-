@@ -101,7 +101,7 @@ def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
     texts = [p["content"] for p in s.posts]
     assert texts[0].startswith("🔴 **Gold stream is live now**") and "watch?v=gold" in texts[0]
     assert texts[1].startswith("🔴 **Footprint (NQ) stream is live now**")
-    assert all(p["flags"] == 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
+    assert all(p["flags"] == 4 | 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
     assert all(p["username"] == "Bookmap Stream Alert" for p in s.posts)
     # streams the Live tab already marked were never opened one by one
     assert not any("watch?v=" in u for u in s.gets)
@@ -140,3 +140,18 @@ def test_watching_count_means_live():
          "viewCountText": {"runs": [{"text": "272"}, {"text": " watching"}]}}
     data = {"x": [{"videoRenderer": v}]}
     assert yt_live.streams_on_page(data) == [("a", TITLES["gold"][0], True)]
+
+
+def test_new_live_video_for_same_stream_posts_again(tmp_path, monkeypatch):
+    """When a stream ends and the channel starts a new LIVE video of the same kind, it posts."""
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    first = FakeSession(streams_page([renderer("gold1", TITLES["gold"][0], "live")]), {})
+    assert yt_live.run(session=first) == 1
+    again = FakeSession(streams_page([renderer("gold1", TITLES["gold"][0], "live")]), {})
+    assert yt_live.run(session=again) == 0
+    restarted = FakeSession(streams_page([renderer("gold2", TITLES["gold"][0], "live"),
+                                          renderer("gold1", TITLES["gold"][0], "past")]), {})
+    assert yt_live.run(session=restarted) == 1
+    assert "watch?v=gold2" in restarted.posts[0]["content"]

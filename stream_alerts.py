@@ -209,8 +209,8 @@ def message(vid, title, label):
 
 def post(text, session=requests):
     payload = {"content": text, "username": BOT_NAME, "allowed_mentions": {"parse": []}}
-    if SILENT:
-        payload["flags"] = 4096  # Discord's silent message: no push or sound
+    # 4 = no link preview (title and link only); 4096 = silent message, no push or sound
+    payload["flags"] = 4 | (4096 if SILENT else 0)
     r = session.post(WEBHOOK, json=payload, timeout=20)
     r.raise_for_status()
 
