@@ -49,6 +49,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_YT_LIVE: ${{ secrets.DISCORD_WEBHOOK_YT_LIVE }}
           YT_CHANNEL: ${{ vars.YT_CHANNEL || '@forextrading-2023' }}
+          DISCORD_SILENT: ${{ vars.DISCORD_SILENT || '1' }}
           IN_MODE: ${{ inputs.mode }}
         run: |
           if [ "$IN_MODE" = "dry-run" ]; then

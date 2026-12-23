@@ -26,5 +26,4 @@ Example post:
 - **When:** weekdays every 5 minutes, 6:00 AM to 5:55 PM New York time
   (`.github/workflows/stream-alerts.yml`).
 - **Each stream posts once:** the IDs already posted are kept for 14 days in the Actions cache.
-- **Silent posts:** on by default. Set a repository variable `DISCORD_SILENT` to `0` to turn pings back on
-  (and pass it in the workflow's env).
+- **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.
