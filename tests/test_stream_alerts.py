@@ -174,3 +174,19 @@ def test_long_batches_split_under_discord_limit():
     items = [(f"v{i}", "NQ Bookmap Live " + "x" * 400, ("nq", "NQ")) for i in range(8)]
     parts = yt_live.messages(items)
     assert len(parts) > 1 and all(len(p) <= 2000 for p in parts)
+
+
+def test_youtube_slow_down_on_a_video_page_skips_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+
+    class Busy(FakeSession):
+        def get(self, url, **kw):
+            if "watch?v=" in url:
+                return Resp("", 429)
+            return super().get(url, **kw)
+    s = Busy(streams_page([renderer("nqes", TITLES["nqes"][0], None),
+                           renderer("gold", TITLES["gold"][0], "live")]), {})
+    assert yt_live.run(session=s) == 1  # the clearly live stream still posts
+    assert "watch?v=gold" in s.posts[0]["content"] and "nqes" not in s.posts[0]["content"]
