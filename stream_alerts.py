@@ -178,7 +178,13 @@ def find_live(session=requests, limit=15):
             continue
         if live is None:
             # the Live tab didn't say; ask the video's own page
-            live, page_title = video_is_live(vid, session)
+            try:
+                live, page_title = video_is_live(vid, session)
+            except Exception as e:
+                # YouTube sometimes asks automated readers to slow down (429). Skip this video
+                # for now; the next check looks again, and nothing is marked as posted.
+                print(f"    couldn't open the video page ({type(e).__name__}); trying next check")
+                continue
             print(f"    video page says live now: {live}")
             title = page_title or title
         if live:
