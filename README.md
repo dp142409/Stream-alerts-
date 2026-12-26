@@ -1,5 +1,7 @@
 # Stream Alerts
 
+This repo has two bots: the YouTube live alert (below) and [News Alerts](#news-alerts).
+
 Posts once to a Discord channel when one of the chosen live streams on a YouTube channel starts.
 Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping) and show no video preview, only the title and link.
 
@@ -36,3 +38,53 @@ NQ, ES, NQ + ES, NQ Footprint, Gold, Gold Footprint):
 - **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
   `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).
 - **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.
+
+---
+
+# News Alerts
+
+Posts new market headlines from FinancialJuice and new Trump Truth Social posts to Discord,
+each in its own channel. Free, no API key. Posts are silent and show no link preview.
+
+Example posts:
+
+> ⚠ 📰 **5:41 PM** Kyiv currently under ballistic missile strike: FT reporter on X  [open](https://www.financialjuice.com/)
+
+> ⚠ 🇺🇸 **Trump posted** · 8:53 PM
+> New tariffs on ...
+> [Read it on Truth Social](https://truthsocial.com/@realDonaldTrump)
+
+- **⚠** means the post has a word that often moves markets (Fed, CPI, jobs, tariffs, rates, oil, China, war...).
+  The list is `MARKET_WORDS` in `news_alerts.py`.
+- Headlines and posts are shown word for word. Trump posts longer than 300 letters are cut, with a link to the full post.
+- Times are New York time.
+
+## Where the news comes from
+
+- **FinancialJuice:** its own free RSS feed (newest 100 headlines, headline and link only).
+  FinancialJuice's terms allow personal use only; sharing the headlines where other people read them needs their written OK.
+- **Trump:** [Trump's Truth](https://www.trumpstruth.org/faq), a public archive with a free RSS feed that checks
+  Truth Social every few minutes. Only his own posts go out; reposts are skipped
+  (add a repository variable `TRUMP_REPOSTS` set to `1` to include them).
+
+## Setup
+
+1. In Discord, make two channels (for example #news and #trump-posts). In each one:
+   Edit Channel > Integrations > Webhooks > New Webhook, and copy its URL.
+2. In this repo: Settings > Secrets and variables > Actions > New repository secret:
+   `DISCORD_WEBHOOK_NEWS` (FinancialJuice channel) and `DISCORD_WEBHOOK_TRUMP` (Trump channel).
+   Never put a webhook in a file here: this repo is public.
+3. Actions > News Alerts > Run workflow, mode **dry-run**, to see the newest items without posting.
+4. The first real check only remembers what's already in the feeds and posts nothing.
+   After that, each new headline or post goes out once.
+5. For speed, add a cron-job.org timer every 2 minutes that starts this workflow
+   (POST `https://api.github.com/repos/dp142409/stream-alerts-/actions/workflows/news-alerts.yml/dispatches`
+   with body `{"ref":"main","inputs":{"mode":"check"}}` and your GitHub key), like your other timers.
+   GitHub's own 5-minute schedule stays on as a backup.
+
+## Settings
+
+- **Names in Discord:** "FinancialJuice News" and "Trump Truth Posts". Change with repository variables `NEWS_BOT_NAME`, `TRUMP_BOT_NAME`
+  (add them to the workflow's env as well).
+- **Silent posts:** on by default. Repository variable `DISCORD_SILENT` set to `0` turns pings on.
+- **Never too old:** nothing older than 3 hours posts, even if the saved list is lost.
