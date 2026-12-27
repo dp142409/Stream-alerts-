@@ -106,10 +106,11 @@ def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
     assert text.startswith("🔴 **NQ Footprint** · LIVE\nNQ Footprint Live Trading")
     assert all(p["flags"] == 4 | 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
     assert all(p["username"] == "Bookmap Stream Alert" for p in s.posts)
-    # streams the Live tab already marked were never opened one by one
-    assert not any("watch?v=" in u for u in s.gets)
+    # each new stream was checked on its own page once before posting; nothing else was opened
+    assert sorted(u.split("v=")[1] for u in s.gets if "watch?v=" in u) == ["fp", "gold"]
     s2 = session()
     assert yt_live.run(session=s2) == 0 and not s2.posts
+    assert not any("watch?v=" in u for u in s2.gets)  # already posted: not opened again
 
 
 def test_no_webhook_prints_and_saves_nothing(tmp_path, monkeypatch, capsys):
@@ -190,3 +191,28 @@ def test_youtube_slow_down_on_a_video_page_skips_it(tmp_path, monkeypatch):
                            renderer("gold", TITLES["gold"][0], "live")]), {})
     assert yt_live.run(session=s) == 1  # the clearly live stream still posts
     assert "watch?v=gold" in s.posts[0]["content"] and "nqes" not in s.posts[0]["content"]
+
+
+def test_live_tab_badge_alone_is_not_enough(tmp_path, monkeypatch):
+    """The Live tab says LIVE but the video page says it isn't live now: nothing posts."""
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    s = FakeSession(streams_page([renderer("gold", TITLES["gold"][0], "live"),
+                                  renderer("nq", TITLES["nq"][0], "upcoming"),
+                                  renderer("es", TITLES["es"][0], "past")]),
+                    {"gold": (TITLES["gold"][0], False)})
+    assert yt_live.run(session=s) == 0 and not s.posts
+
+
+def test_long_running_stream_never_posts_twice(tmp_path, monkeypatch):
+    """A stream that stays live past the 14 days the bot remembers posts doesn't post again."""
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    t0 = datetime(2026, 12, 23, 15, tzinfo=timezone.utc)
+    page = streams_page([renderer("gold", TITLES["gold"][0], "live")])
+    assert yt_live.run(session=FakeSession(page, {"gold": (TITLES["gold"][0], True)}), now=t0) == 1
+    for day in range(1, 30):
+        assert yt_live.run(session=FakeSession(page, {}), now=t0 + timedelta(days=day)) == 0

@@ -163,8 +163,10 @@ def video_is_live(vid, session=requests):
     return live, title
 
 
-def find_live(session=requests, limit=15):
-    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now."""
+def find_live(session=requests, limit=15, known=()):
+    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now.
+    A stream not posted yet (not in `known`) is always checked on its own video page first, so
+    nothing upcoming or already over gets posted. Streams already posted aren't opened again."""
     r = session.get(channel_url(CHANNEL) + "/streams", headers=HEADERS, cookies=COOKIES, timeout=20)
     r.raise_for_status()
     found = streams_on_page(initial_data(r.text))[:limit]
@@ -176,19 +178,26 @@ def find_live(session=requests, limit=15):
         print(f"  seen: {vid} live={live} kind={k and k[0]} | {title[:70]}")
         if not k or live is False:
             continue
-        if live is None:
-            # the Live tab didn't say; ask the video's own page
-            try:
-                live, page_title = video_is_live(vid, session)
-            except Exception as e:
-                # YouTube sometimes asks automated readers to slow down (429). Skip this video
-                # for now; the next check looks again, and nothing is marked as posted.
-                print(f"    couldn't open the video page ({type(e).__name__}); trying next check")
+        if vid in known:
+            if live:  # still live: keep remembering it so it never posts twice
+                out.append((vid, title, k))
+            continue
+        # a new stream: ask the video's own page whether it is live right now
+        try:
+            page_live, page_title = video_is_live(vid, session)
+        except Exception as e:
+            # YouTube sometimes asks automated readers to slow down (429). A stream the Live tab
+            # marks LIVE still counts; anything unclear waits for the next check.
+            print(f"    couldn't open the video page ({type(e).__name__}); "
+                  + ("the Live tab says LIVE, so it counts" if live else "trying next check"))
+            if not live:
                 continue
-            print(f"    video page says live now: {live}")
+        else:
+            print(f"    video page says live now: {page_live}")
+            if not page_live:
+                continue
             title = page_title or title
-        if live:
-            out.append((vid, title, kind_of(title) or k))
+        out.append((vid, title, kind_of(title) or k))
     return out
 
 
@@ -251,7 +260,7 @@ def post(text, session=requests):
 def run(dry_run=False, session=requests, now=None):
     now = now or datetime.now(timezone.utc)
     state = load_state()
-    live = find_live(session)
+    live = find_live(session, known=set(state))
     print(f"Live now in the alerted kinds: {len(live)}")
     fresh = []
     for vid, title, (key, label) in live:
@@ -270,6 +279,9 @@ def run(dry_run=False, session=requests, now=None):
         for text in texts:
             post(text, session)
         for vid, _, _ in fresh:
+            state[vid] = now.isoformat()
+        # streams still live keep their place, so a stream that runs for weeks never posts twice
+        for vid, _, _ in live:
             state[vid] = now.isoformat()
         new = len(fresh)
     if not dry_run:
