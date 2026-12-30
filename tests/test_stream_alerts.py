@@ -8,6 +8,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import stream_alerts as yt_live  # noqa: E402
 
+yt_live.time.sleep = lambda s: None  # no real waits between test posts
+
 TITLES = {
     "fp": ("NQ Footprint Live Trading #OrderFlow Nasdaq Futures M1/5 For Scalpers", "footprint"),
     "gfp": ("Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers", "gold_footprint"),
@@ -100,12 +102,12 @@ def test_posts_each_live_stream_once_and_silent(tmp_path, monkeypatch):
     monkeypatch.setattr(yt_live, "SILENT", True)
     s = session()
     assert yt_live.run(session=s) == 2  # gold and footprint; the gamma feed isn't an alerted kind
-    # one post, grouped in the fixed order: NQ Footprint comes before Gold
-    assert len(s.posts) == 1
-    text = s.posts[0]["content"]
-    assert text.index("**NQ Footprint**") < text.index("**Gold**") and "watch?v=gold" in text
-    assert text.startswith("🔴 **NQ Footprint** · LIVE\nNQ Footprint Live Trading")
-    assert all(p["flags"] == 4 | 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
+    # one message per stream, in the fixed order: NQ Footprint comes before Gold
+    assert len(s.posts) == 2
+    assert s.posts[0]["content"].startswith("🔴 **NQ Footprint** · LIVE\nNQ Footprint Live Trading")
+    assert s.posts[1]["content"].startswith("🔴 **Gold** · LIVE") and "watch?v=gold" in s.posts[1]["content"]
+    # silent, with YouTube's preview card shown
+    assert all(p["flags"] == 4096 and p["allowed_mentions"] == {"parse": []} for p in s.posts)
     assert all(p["username"] == "Bookmap Stream Alert" for p in s.posts)
     # each new stream was checked on its own page once before posting; nothing else was opened
     assert sorted(u.split("v=")[1] for u in s.gets if "watch?v=" in u) == ["fp", "gold"]
@@ -164,18 +166,20 @@ def test_new_live_video_for_same_stream_posts_again(tmp_path, monkeypatch):
 
 def test_post_layout_is_fixed_and_clean():
     items = [(v, TITLES[k][0], yt_live.kind_of(TITLES[k][0])) for k, v in
-             (("gfp", "g2"), ("gold", "g1"), ("es", "e1"), ("nq", "n1"), ("fp", "f1"), ("nqes", "b1"))]
-    text = yt_live.messages(items)[0]
-    labels = re.findall(r"\*\*(.+?)\*\* · LIVE", text)
-    assert labels == ["NQ", "ES", "NQ + ES", "NQ Footprint", "Gold", "Gold Footprint"]
+             (("gfp", "g2"), ("gold", "g1"), ("es", "e1"), ("nq", "n1"), ("fp", "f1"), ("nqes", "b1"),
+              ("efp", "x1"))]
+    msgs = yt_live.messages(items)
+    text = "\n\n".join(msgs)
+    labels = [re.findall(r"\*\*(.+?)\*\* · LIVE", m)[0] for m in msgs]
+    assert labels == ["NQ", "ES", "NQ + ES", "NQ Footprint", "ES Footprint", "Gold", "Gold Footprint"]
     assert "#" not in text  # hashtags dropped from titles
     assert "BOOKMAP LIVE | GOLD FUTURES | GC - XAUUSD | Liquidity | Heatmap\n" in text
 
 
 def test_long_batches_split_under_discord_limit():
-    items = [(f"v{i}", "NQ Bookmap Live " + "x" * 400, ("nq", "NQ")) for i in range(8)]
+    items = [(f"v{i}", "NQ Bookmap Live " + "x" * 3000, ("nq", "NQ")) for i in range(3)]
     parts = yt_live.messages(items)
-    assert len(parts) > 1 and all(len(p) <= 2000 for p in parts)
+    assert len(parts) == 3 and all(len(p) <= 2000 for p in parts)
 
 
 def test_youtube_slow_down_on_a_video_page_skips_it(tmp_path, monkeypatch):
@@ -264,5 +268,16 @@ def test_reads_every_channel(tmp_path, monkeypatch):
             return super().get(url, **kw)
     s = Two("", {"gold": (TITLES["gold"][0], True), "efp": (TITLES["efp"][0], True)})
     assert yt_live.run(session=s) == 2
-    text = s.posts[0]["content"]
+    text = "\n".join(p["content"] for p in s.posts)
     assert text.count("watch?v=gold") == 1 and "**ES Footprint**" in text
+
+
+def test_repost_posts_every_live_stream_once_more(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    assert yt_live.run(session=session()) == 2
+    s = session()
+    assert yt_live.run(session=s, repost=True) == 2 and len(s.posts) == 2
+    s3 = session()
+    assert yt_live.run(session=s3) == 0 and not s3.posts  # the next normal check stays quiet

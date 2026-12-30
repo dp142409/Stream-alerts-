@@ -10,12 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check = post new live streams; dry-run = print only'
+        description: 'check = post new live streams; repost = post every live stream again, once; dry-run = print only'
         required: true
         default: 'check'
         type: choice
         options:
           - check
+          - repost
           - dry-run
 
 permissions:
@@ -51,10 +52,13 @@ jobs:
           YT_CHANNEL: ${{ vars.YT_CHANNEL || '@forextrading-2023,@fxtrading2023' }}
           DISCORD_SILENT: ${{ vars.DISCORD_SILENT || '1' }}
           BOT_NAME: ${{ vars.BOT_NAME || 'Bookmap Stream Alert' }}
+          SHOW_PREVIEW: ${{ vars.SHOW_PREVIEW || '1' }}
           IN_MODE: ${{ inputs.mode }}
         run: |
           if [ "$IN_MODE" = "dry-run" ]; then
             python stream_alerts.py --dry-run
+          elif [ "$IN_MODE" = "repost" ]; then
+            python stream_alerts.py --repost
           else
             python stream_alerts.py
           fi

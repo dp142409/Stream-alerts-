@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from html import unescape
 
@@ -29,6 +30,8 @@ CHANNELS = [c.strip() for c in os.environ.get("YT_CHANNEL", "@forextrading-2023,
             if c.strip()]
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_YT_LIVE", "")
 SILENT = os.environ.get("DISCORD_SILENT", "1") != "0"
+# The YouTube preview card under each link: on unless the repository variable SHOW_PREVIEW is 0.
+PREVIEW = os.environ.get("SHOW_PREVIEW", "1") != "0"
 # The name the posts show in Discord; the picture comes from the webhook itself.
 BOT_NAME = os.environ.get("BOT_NAME", "Bookmap Stream Alert")
 STATE_DIR = os.environ.get("YT_STATE_DIR", ".yt-state")
@@ -260,30 +263,23 @@ def block(vid, title, label):
 
 
 def messages(items):
-    """One post for everything that went live in this check, grouped by category in ORDER.
-    items: [(vid, title, (key, label))]. Split only if Discord's 2,000-character cap needs it."""
+    """One message per stream, always in the same category ORDER, so each one gets its own
+    YouTube preview card. items: [(vid, title, (key, label))]."""
     rank = {k: i for i, k in enumerate(ORDER)}
-    blocks = [block(vid, title, label)
-              for vid, title, (key, label) in sorted(items, key=lambda x: (rank.get(x[2][0], 99), x[0]))]
-    out, cur = [], ""
-    for b in blocks:
-        if cur and len(cur) + 2 + len(b) > DISCORD_LIMIT:
-            out.append(cur)
-            cur = b
-        else:
-            cur = f"{cur}\n\n{b}" if cur else b
-    return out + ([cur] if cur else [])
+    return [block(vid, title, label)[:DISCORD_LIMIT]
+            for vid, title, (key, label) in sorted(items, key=lambda x: (rank.get(x[2][0], 99), x[0]))]
 
 
 def post(text, session=requests):
     payload = {"content": text, "username": BOT_NAME, "allowed_mentions": {"parse": []}}
     # 4 = no link preview (title and link only); 4096 = silent message, no push or sound
-    payload["flags"] = 4 | (4096 if SILENT else 0)
+    payload["flags"] = (0 if PREVIEW else 4) | (4096 if SILENT else 0)
     r = session.post(WEBHOOK, json=payload, timeout=20)
     r.raise_for_status()
 
 
-def run(dry_run=False, session=requests, now=None):
+def run(dry_run=False, session=requests, now=None, repost=False):
+    """Post new live streams. With repost=True, post every stream that is live now again, once."""
     now = now or datetime.now(timezone.utc)
     state = load_state()
     live = find_live(session, known=set(state))
@@ -291,7 +287,7 @@ def run(dry_run=False, session=requests, now=None):
     fresh = []
     for vid, title, (key, label) in live:
         print(f"  {label}: {title} ({vid}){'  already posted' if vid in state else ''}")
-        if vid not in state:
+        if repost or vid not in state:
             fresh.append((vid, title, (key, label)))
     texts = messages(fresh)
     if dry_run or not WEBHOOK:
@@ -302,7 +298,9 @@ def run(dry_run=False, session=requests, now=None):
             print("No DISCORD_WEBHOOK_YT_LIVE set; printed only.")
         new = 0
     else:
-        for text in texts:
+        for n, text in enumerate(texts):
+            if n:
+                time.sleep(1)  # one message per stream; stay under Discord's rate limit
             post(text, session)
         for vid, _, _ in fresh:
             state[vid] = now.isoformat()
@@ -317,4 +315,4 @@ def run(dry_run=False, session=requests, now=None):
 
 
 if __name__ == "__main__":
-    run(dry_run="--dry-run" in sys.argv)
+    run(dry_run="--dry-run" in sys.argv, repost="--repost" in sys.argv)
