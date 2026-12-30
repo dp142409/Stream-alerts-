@@ -24,7 +24,7 @@ NQ, ES, NQ + ES, NQ Footprint, ES Footprint, Gold, Gold Footprint):
 
 ## Settings
 
-- **Channel:** `@forextrading-2023` by default. To change it, add a repository variable `YT_CHANNEL`.
+- **Channels:** `@forextrading-2023` and `@fxtrading2023` (FX Trading, which runs the ES Footprint stream) by default. To change them, add a repository variable `YT_CHANNEL` with the handles, comma separated.
 - **Which streams:** sorted by title in `KINDS` in `stream_alerts.py`, first match wins:
   Gold Footprint, ES Footprint, NQ Footprint, NQ + ES (Bookmap), Gold (Bookmap), NQ (Bookmap), ES (heatmap).
   Titles are shown without hashtags.

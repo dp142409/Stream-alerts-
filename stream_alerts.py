@@ -5,7 +5,8 @@ YouTube live alert: posts once to Discord when one of a channel's chosen streams
     python stream_alerts.py --dry-run  check now, print only (nothing posted or saved)
 
 Settings (environment variables):
-  YT_CHANNEL                 channel handle or URL (default @forextrading-2023)
+  YT_CHANNEL                 channel handles or URLs, comma separated
+                             (default @forextrading-2023,@fxtrading2023)
   DISCORD_WEBHOOK_YT_LIVE    the Discord channel's webhook (GitHub secret)
   DISCORD_SILENT=0           turn off silent posts (on by default, like the other bots)
 
@@ -24,7 +25,8 @@ from html import unescape
 
 import requests
 
-CHANNEL = os.environ.get("YT_CHANNEL", "@forextrading-2023").strip()
+CHANNELS = [c.strip() for c in os.environ.get("YT_CHANNEL", "@forextrading-2023,@fxtrading2023").split(",")
+            if c.strip()]
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_YT_LIVE", "")
 SILENT = os.environ.get("DISCORD_SILENT", "1") != "0"
 # The name the posts show in Discord; the picture comes from the webhook itself.
@@ -161,7 +163,8 @@ def video_is_live(vid, session=requests):
     html = r.text
     # YouTube often shows automated readers a "sign in" version of the page that has no isLiveNow,
     # but the video's own details still say "isLive":true while it is on air (and nothing when it's over).
-    i = html.find('"videoDetails":{')
+    # the player's own details for this video (the page also has an overlay block named the same)
+    i = html.find(f'"videoDetails":{{"videoId":"{vid}"')
     details = html[i:i + 4000] if i >= 0 else ""
     live = ('"isLiveNow":true' in html or '"isLive":true' in details) and '"isUpcoming":true' not in details
     m = re.search(r'"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"', html)
@@ -170,14 +173,27 @@ def video_is_live(vid, session=requests):
 
 
 def find_live(session=requests, limit=40, known=()):
-    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now.
-    A stream not posted yet (not in `known`) is always checked on its own video page first, so
-    nothing upcoming or already over gets posted. Streams already posted aren't opened again."""
-    r = session.get(channel_url(CHANNEL) + "/streams", headers=HEADERS, cookies=COOKIES, timeout=20)
-    r.raise_for_status()
-    found = streams_on_page(initial_data(r.text))[:limit]
-    if not found:
-        raise RuntimeError("couldn't read the channel's Live tab")
+    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now, across
+    every channel in CHANNELS. A stream not posted yet (not in `known`) is always checked on its own
+    video page first, so nothing upcoming or already over gets posted. Streams already posted
+    aren't opened again."""
+    found, seen_ids, read = [], set(), 0
+    for ch in CHANNELS:
+        try:
+            r = session.get(channel_url(ch) + "/streams", headers=HEADERS, cookies=COOKIES, timeout=20)
+            r.raise_for_status()
+            items = streams_on_page(initial_data(r.text))[:limit]
+        except Exception as e:
+            print(f"  couldn't read {ch}'s Live tab ({type(e).__name__}); the next check tries again")
+            continue
+        if items:
+            read += 1
+        for it in items:
+            if it[0] not in seen_ids:
+                seen_ids.add(it[0])
+                found.append(it)
+    if not read:
+        raise RuntimeError("couldn't read any channel's Live tab")
     out = []
     for vid, title, live in found:
         k = kind_of(title)
