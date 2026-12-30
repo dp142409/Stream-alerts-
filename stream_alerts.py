@@ -5,7 +5,8 @@ YouTube live alert: posts once to Discord when one of a channel's chosen streams
     python stream_alerts.py --dry-run  check now, print only (nothing posted or saved)
 
 Settings (environment variables):
-  YT_CHANNEL                 channel handle or URL (default @forextrading-2023)
+  YT_CHANNEL                 channel handles or URLs, comma separated
+                             (default @forextrading-2023,@fxtrading2023)
   DISCORD_WEBHOOK_YT_LIVE    the Discord channel's webhook (GitHub secret)
   DISCORD_SILENT=0           turn off silent posts (on by default, like the other bots)
 
@@ -24,7 +25,8 @@ from html import unescape
 
 import requests
 
-CHANNEL = os.environ.get("YT_CHANNEL", "@forextrading-2023").strip()
+CHANNELS = [c.strip() for c in os.environ.get("YT_CHANNEL", "@forextrading-2023,@fxtrading2023").split(",")
+            if c.strip()]
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_YT_LIVE", "")
 SILENT = os.environ.get("DISCORD_SILENT", "1") != "0"
 # The name the posts show in Discord; the picture comes from the webhook itself.
@@ -40,6 +42,7 @@ COOKIES = {"CONSENT": "YES+1", "SOCS": "CAI"}  # skips the cookie page some regi
 # First match wins. Each kind: (label for the post, test on the lower-case title).
 # Built from the channel's real titles (Dec 23):
 #   "NQ Footprint Live Trading #OrderFlow Nasdaq Futures M1/5 For Scalpers"     -> footprint
+#   "ES Footprint Live Trading #OrderFlow S&P 500 Futures M1/5 For Scalpers"    -> es_footprint (added Dec 29)
 #   "Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers"        -> gold_footprint
 #   "NQ & ES BOOKMAP LIVE | Nasdaq Futures | S&P 500 Futures | NQ/ES Futures"   -> nq_es
 #   "NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap"       -> nq
@@ -64,6 +67,7 @@ def _map(t):  # the Bookmap / heatmap streams
 
 KINDS = [
     ("gold_footprint", "Gold Footprint", lambda t: "footprint" in t and _gold(t)),
+    ("es_footprint", "ES Footprint", lambda t: "footprint" in t and _has(t, "es") and not _has(t, "nq")),
     ("footprint", "NQ Footprint", lambda t: "footprint" in t),
     ("nq_es", "NQ + ES", lambda t: _map(t) and _has(t, "nq") and _has(t, "es")),
     ("gold", "Gold", lambda t: _map(t) and _gold(t)),
@@ -157,21 +161,43 @@ def video_is_live(vid, session=requests):
     r = session.get(f"https://www.youtube.com/watch?v={vid}", headers=HEADERS, cookies=COOKIES, timeout=20)
     r.raise_for_status()
     html = r.text
-    live = '"isLiveNow":true' in html
+    # YouTube often shows automated readers a "sign in to confirm you're not a bot" page with no
+    # player data (no isLiveNow). That page still has the video's view counter, which says
+    # "watching now" and "isLive":true while the stream is on air, and nothing like it once it's over.
+    i = html.find(f'"videoDetails":{{"videoId":"{vid}"')
+    details = html[i:i + 4000] if i >= 0 else ""
+    j = html.find('"videoViewCountRenderer":{')
+    counter = html[j:j + 600] if j >= 0 else ""
+    live = ('"isLiveNow":true' in html or '"isLive":true' in details
+            or ('"isLive":true' in counter and "watching now" in counter))
+    live = live and '"isUpcoming":true' not in details
     m = re.search(r'"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"', html)
     title = json.loads(f'"{m.group(1)}"') if m else ""
     return live, title
 
 
-def find_live(session=requests, limit=15, known=()):
-    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now.
-    A stream not posted yet (not in `known`) is always checked on its own video page first, so
-    nothing upcoming or already over gets posted. Streams already posted aren't opened again."""
-    r = session.get(channel_url(CHANNEL) + "/streams", headers=HEADERS, cookies=COOKIES, timeout=20)
-    r.raise_for_status()
-    found = streams_on_page(initial_data(r.text))[:limit]
-    if not found:
-        raise RuntimeError("couldn't read the channel's Live tab")
+def find_live(session=requests, limit=40, known=()):
+    """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now, across
+    every channel in CHANNELS. A stream not posted yet (not in `known`) is always checked on its own
+    video page first, so nothing upcoming or already over gets posted. Streams already posted
+    aren't opened again."""
+    found, seen_ids, read = [], set(), 0
+    for ch in CHANNELS:
+        try:
+            r = session.get(channel_url(ch) + "/streams", headers=HEADERS, cookies=COOKIES, timeout=20)
+            r.raise_for_status()
+            items = streams_on_page(initial_data(r.text))[:limit]
+        except Exception as e:
+            print(f"  couldn't read {ch}'s Live tab ({type(e).__name__}); the next check tries again")
+            continue
+        if items:
+            read += 1
+        for it in items:
+            if it[0] not in seen_ids:
+                seen_ids.add(it[0])
+                found.append(it)
+    if not read:
+        raise RuntimeError("couldn't read any channel's Live tab")
     out = []
     for vid, title, live in found:
         k = kind_of(title)
@@ -219,7 +245,7 @@ def save_state(state, now):
 
 
 # Posts list categories in this order, every time.
-ORDER = ["nq", "es", "nq_es", "footprint", "gold", "gold_footprint"]
+ORDER = ["nq", "es", "nq_es", "footprint", "es_footprint", "gold", "gold_footprint"]
 DISCORD_LIMIT = 2000
 
 

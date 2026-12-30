@@ -48,7 +48,7 @@ jobs:
       - name: Check the channel
         env:
           DISCORD_WEBHOOK_YT_LIVE: ${{ secrets.DISCORD_WEBHOOK_YT_LIVE }}
-          YT_CHANNEL: ${{ vars.YT_CHANNEL || '@forextrading-2023' }}
+          YT_CHANNEL: ${{ vars.YT_CHANNEL || '@forextrading-2023,@fxtrading2023' }}
           DISCORD_SILENT: ${{ vars.DISCORD_SILENT || '1' }}
           BOT_NAME: ${{ vars.BOT_NAME || 'Bookmap Stream Alert' }}
           IN_MODE: ${{ inputs.mode }}
