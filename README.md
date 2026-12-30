@@ -4,7 +4,7 @@ Posts once to a Discord channel when one of the chosen live streams on a YouTube
 Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping) and show no video preview, only the title and link.
 
 Example post (everything that went live in one check comes as one post, in a fixed order:
-NQ, ES, NQ + ES, NQ Footprint, Gold, Gold Footprint):
+NQ, ES, NQ + ES, NQ Footprint, ES Footprint, Gold, Gold Footprint):
 
 > 🔴 **NQ** · LIVE
 > NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap | Live Trading
@@ -26,12 +26,13 @@ NQ, ES, NQ + ES, NQ Footprint, Gold, Gold Footprint):
 
 - **Channel:** `@forextrading-2023` by default. To change it, add a repository variable `YT_CHANNEL`.
 - **Which streams:** sorted by title in `KINDS` in `stream_alerts.py`, first match wins:
-  Gold Footprint, NQ Footprint, NQ + ES (Bookmap), Gold (Bookmap), NQ (Bookmap), ES (heatmap).
+  Gold Footprint, ES Footprint, NQ Footprint, NQ + ES (Bookmap), Gold (Bookmap), NQ (Bookmap), ES (heatmap).
   Titles are shown without hashtags.
   The gamma feeds, the gold order-flow stream and the all-in-one gamma stream are skipped.
 - **When:** weekdays every 5 minutes, 6:00 AM to 5:55 PM New York time
   (`.github/workflows/stream-alerts.yml`).
-- **Each stream posts once:** by its video ID, kept for 14 days in the Actions cache. When a stream ends
+- **Live check:** a new stream posts only when its own video page says it is on air now (YouTube often shows the bot a "sign in" page; the video details on it still say live or not).
+- **Each stream posts once:** by its video ID, kept in the Actions cache while it stays live and 14 days after. When a stream ends
   and the channel starts a new LIVE video, that new video posts.
 - **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
   `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).

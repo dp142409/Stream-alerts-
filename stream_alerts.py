@@ -40,6 +40,7 @@ COOKIES = {"CONSENT": "YES+1", "SOCS": "CAI"}  # skips the cookie page some regi
 # First match wins. Each kind: (label for the post, test on the lower-case title).
 # Built from the channel's real titles (Dec 23):
 #   "NQ Footprint Live Trading #OrderFlow Nasdaq Futures M1/5 For Scalpers"     -> footprint
+#   "ES Footprint Live Trading #OrderFlow S&P 500 Futures M1/5 For Scalpers"    -> es_footprint (added Dec 29)
 #   "Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers"        -> gold_footprint
 #   "NQ & ES BOOKMAP LIVE | Nasdaq Futures | S&P 500 Futures | NQ/ES Futures"   -> nq_es
 #   "NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap"       -> nq
@@ -64,6 +65,7 @@ def _map(t):  # the Bookmap / heatmap streams
 
 KINDS = [
     ("gold_footprint", "Gold Footprint", lambda t: "footprint" in t and _gold(t)),
+    ("es_footprint", "ES Footprint", lambda t: "footprint" in t and _has(t, "es") and not _has(t, "nq")),
     ("footprint", "NQ Footprint", lambda t: "footprint" in t),
     ("nq_es", "NQ + ES", lambda t: _map(t) and _has(t, "nq") and _has(t, "es")),
     ("gold", "Gold", lambda t: _map(t) and _gold(t)),
@@ -157,13 +159,17 @@ def video_is_live(vid, session=requests):
     r = session.get(f"https://www.youtube.com/watch?v={vid}", headers=HEADERS, cookies=COOKIES, timeout=20)
     r.raise_for_status()
     html = r.text
-    live = '"isLiveNow":true' in html
+    # YouTube often shows automated readers a "sign in" version of the page that has no isLiveNow,
+    # but the video's own details still say "isLive":true while it is on air (and nothing when it's over).
+    i = html.find('"videoDetails":{')
+    details = html[i:i + 4000] if i >= 0 else ""
+    live = ('"isLiveNow":true' in html or '"isLive":true' in details) and '"isUpcoming":true' not in details
     m = re.search(r'"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"', html)
     title = json.loads(f'"{m.group(1)}"') if m else ""
     return live, title
 
 
-def find_live(session=requests, limit=15, known=()):
+def find_live(session=requests, limit=40, known=()):
     """[(video_id, title, (kind_key, kind_label))] for the alerted kinds that are live now.
     A stream not posted yet (not in `known`) is always checked on its own video page first, so
     nothing upcoming or already over gets posted. Streams already posted aren't opened again."""
@@ -219,7 +225,7 @@ def save_state(state, now):
 
 
 # Posts list categories in this order, every time.
-ORDER = ["nq", "es", "nq_es", "footprint", "gold", "gold_footprint"]
+ORDER = ["nq", "es", "nq_es", "footprint", "es_footprint", "gold", "gold_footprint"]
 DISCORD_LIMIT = 2000
 
 

@@ -11,6 +11,7 @@ import stream_alerts as yt_live  # noqa: E402
 TITLES = {
     "fp": ("NQ Footprint Live Trading #OrderFlow Nasdaq Futures M1/5 For Scalpers", "footprint"),
     "gfp": ("Gold Footprint Live Trading  XAUUSD Futures (GC) M1/5 For Scalpers", "gold_footprint"),
+    "efp": ("ES Footprint Live Trading #OrderFlow S&P 500 Futures M1/5 For Scalpers", "es_footprint"),
     "nqes": ("NQ & ES BOOKMAP LIVE | Nasdaq Futures | S&P 500 Futures | NQ/ES Futures | Live Trading | Heatmap",
              "nq_es"),
     "nq": ("NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap | Live Trading", "nq"),
@@ -216,3 +217,26 @@ def test_long_running_stream_never_posts_twice(tmp_path, monkeypatch):
     assert yt_live.run(session=FakeSession(page, {"gold": (TITLES["gold"][0], True)}), now=t0) == 1
     for day in range(1, 30):
         assert yt_live.run(session=FakeSession(page, {}), now=t0 + timedelta(days=day)) == 0
+
+
+def test_signed_out_video_page_still_reads_live(tmp_path, monkeypatch):
+    """YouTube shows automated readers a 'sign in' page with no isLiveNow. The video's own details
+    still say isLive while it's on air, so a new live stream posts and a finished one doesn't."""
+    def page(live):
+        extra = ',"isLive":true' if live else ''
+        return ('<script>{"playabilityStatus":{"status":"LOGIN_REQUIRED"},'
+                f'"videoDetails":{{"videoId":"x","title":{json.dumps(TITLES["efp"][0])}{extra}}}}}</script>')
+
+    class SignedOut(FakeSession):
+        def get(self, url, **kw):
+            if "watch?v=" in url:
+                self.gets.append(url)
+                return Resp(page(url.endswith("efp")))
+            return super().get(url, **kw)
+    monkeypatch.setattr(yt_live, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(yt_live, "STATE_FILE", str(tmp_path / "posted.json"))
+    monkeypatch.setattr(yt_live, "WEBHOOK", "https://discord.example/webhook")
+    s = SignedOut(streams_page([renderer("efp", TITLES["efp"][0], "live"),
+                                renderer("old", TITLES["nq"][0], None)]), {})
+    assert yt_live.run(session=s) == 1
+    assert s.posts[0]["content"].startswith("🔴 **ES Footprint** · LIVE\nES Footprint Live Trading")
