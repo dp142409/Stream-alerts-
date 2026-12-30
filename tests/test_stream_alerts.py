@@ -223,11 +223,12 @@ def test_signed_out_video_page_still_reads_live(tmp_path, monkeypatch):
     """YouTube shows automated readers a 'sign in' page with no isLiveNow. The video's own details
     still say isLive while it's on air, so a new live stream posts and a finished one doesn't."""
     def page(vid, live):
-        extra = ',"isLive":true' if live else ''
-        # the overlay block comes first and never has isLive; the player's own details come later
-        return ('<script>{"videoDetails":{"playerOverlayVideoDetailsRenderer":{}},'
-                '"playabilityStatus":{"status":"LOGIN_REQUIRED"},'
-                f'"videoDetails":{{"videoId":"{vid}","title":{json.dumps(TITLES["efp"][0])}{extra}}}}}</script>')
+        # what YouTube really sent GitHub (Dec 29): no player data, only the page's view counter
+        count = ('{"viewCount":{"runs":[{"text":"127"},{"text":" watching now"}]},"isLive":true}' if live
+                 else '{"viewCount":{"simpleText":"1,204 views"}}')
+        return ('<script>{"playabilityStatus":{"status":"LOGIN_REQUIRED"},'
+                f'"title":{{"runs":[{{"text":{json.dumps(TITLES["efp"][0])}}}]}},'
+                f'"viewCount":{{"videoViewCountRenderer":{count}}}}}</script>')
 
     class SignedOut(FakeSession):
         def get(self, url, **kw):

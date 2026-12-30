@@ -161,12 +161,16 @@ def video_is_live(vid, session=requests):
     r = session.get(f"https://www.youtube.com/watch?v={vid}", headers=HEADERS, cookies=COOKIES, timeout=20)
     r.raise_for_status()
     html = r.text
-    # YouTube often shows automated readers a "sign in" version of the page that has no isLiveNow,
-    # but the video's own details still say "isLive":true while it is on air (and nothing when it's over).
-    # the player's own details for this video (the page also has an overlay block named the same)
+    # YouTube often shows automated readers a "sign in to confirm you're not a bot" page with no
+    # player data (no isLiveNow). That page still has the video's view counter, which says
+    # "watching now" and "isLive":true while the stream is on air, and nothing like it once it's over.
     i = html.find(f'"videoDetails":{{"videoId":"{vid}"')
     details = html[i:i + 4000] if i >= 0 else ""
-    live = ('"isLiveNow":true' in html or '"isLive":true' in details) and '"isUpcoming":true' not in details
+    j = html.find('"videoViewCountRenderer":{')
+    counter = html[j:j + 600] if j >= 0 else ""
+    live = ('"isLiveNow":true' in html or '"isLive":true' in details
+            or ('"isLive":true' in counter and "watching now" in counter))
+    live = live and '"isUpcoming":true' not in details
     m = re.search(r'"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"', html)
     title = json.loads(f'"{m.group(1)}"') if m else ""
     return live, title
