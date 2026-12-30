@@ -1,18 +1,14 @@
 # Stream Alerts
 
 Posts once to a Discord channel when one of the chosen live streams on a YouTube channel starts.
-Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping) and show no video preview, only the title and link.
+Free, no API key: it reads the channel's Live tab on youtube.com. Posts are silent (no ping): one message per stream with its title, link and YouTube preview.
 
-Example post (everything that went live in one check comes as one post, in a fixed order:
-NQ, ES, NQ + ES, NQ Footprint, ES Footprint, Gold, Gold Footprint):
+Example post (one message per stream, always in the order NQ, ES, NQ + ES, NQ Footprint,
+ES Footprint, Gold, Gold Footprint, with YouTube's preview card under the link):
 
 > 🔴 **NQ** · LIVE
 > NQ Bookmap Live | NQ Futures | NASDAQ Futures | Liquidity | Heatmap | Live Trading
 > https://www.youtube.com/watch?v=6u0XNxjPSKY
->
-> 🔴 **Gold Footprint** · LIVE
-> Gold Footprint Live Trading XAUUSD Futures (GC) M1/5 For Scalpers
-> https://www.youtube.com/watch?v=HFV2kk5EACo
 
 ## Setup
 
@@ -36,4 +32,5 @@ NQ, ES, NQ + ES, NQ Footprint, ES Footprint, Gold, Gold Footprint):
   and the channel starts a new LIVE video, that new video posts.
 - **Name in Discord:** posts show as "Bookmap Stream Alert". To change it, add a repository variable
   `BOT_NAME`. The picture is the webhook's own (Edit Channel > Integrations > Webhooks).
+- **One message per stream,** always in the order NQ, ES, NQ + ES, NQ Footprint, ES Footprint, Gold, Gold Footprint, each with its YouTube preview card (repository variable `SHOW_PREVIEW` set to `0` hides the card). Run workflow mode "repost" posts every live stream again, once.
 - **Silent posts:** on by default. Add a repository variable `DISCORD_SILENT` set to `0` to turn pings on.
