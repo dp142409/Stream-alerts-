@@ -1,0 +1,64 @@
+name: News Alerts
+
+on:
+  schedule:
+    # Every 5 minutes, every day. This is the backup: GitHub often starts these late or skips some,
+    # so a cron-job.org timer runs the check every 2 minutes (see README). Public repo, so free.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = post new headlines and posts; dry-run = print only'
+        required: true
+        default: 'check'
+        type: choice
+        options:
+          - check
+          - dry-run
+  # A push to a feature branch runs a dry run only (never posts), to test the feeds.
+  push:
+    branches: ['feature/**']
+    paths: ['news_alerts.py', 'tests/test_news_alerts.py', '.github/workflows/news-alerts.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests pytest
+      - name: Tests
+        run: python -m pytest -q tests/test_news_alerts.py
+      # remembers which headlines and posts already went out, so each posts once
+      - name: Restore seen items
+        if: github.event_name != 'push'
+        uses: actions/cache@v4
+        with:
+          path: .news-state
+          key: news-state-${{ github.run_id }}
+          restore-keys: news-state-
+      - name: Check the feeds
+        env:
+          DISCORD_WEBHOOK_NEWS: ${{ secrets.DISCORD_WEBHOOK_NEWS }}
+          DISCORD_WEBHOOK_TRUMP: ${{ secrets.DISCORD_WEBHOOK_TRUMP }}
+          DISCORD_SILENT: ${{ vars.DISCORD_SILENT || '1' }}
+          TRUMP_REPOSTS: ${{ vars.TRUMP_REPOSTS || '0' }}
+          IN_MODE: ${{ inputs.mode }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "push" ] || [ "$IN_MODE" = "dry-run" ]; then
+            python news_alerts.py --dry-run
+          else
+            python news_alerts.py
+          fi
