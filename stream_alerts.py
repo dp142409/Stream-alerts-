@@ -158,6 +158,11 @@ def video_is_live(vid, session=requests):
     r.raise_for_status()
     html = r.text
     live = '"isLiveNow":true' in html
+    if "--dry-run" in sys.argv:
+        ps = re.search(r'"playabilityStatus":\{"status":"([A-Z_]+)"', html)
+        print(f"    [debug {vid}] len={len(html)} isLiveNow={re.findall(r'.isLiveNow.:[a-z]+', html)[:2]} "
+              f"isLive={re.findall(r'.isLive.:[a-z]+', html)[:2]} playability={ps and ps.group(1)} "
+              f"videoDetails={'videoDetails' in html} consent={'consent.youtube' in html}")
     m = re.search(r'"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"', html)
     title = json.loads(f'"{m.group(1)}"') if m else ""
     return live, title
